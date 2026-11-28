@@ -1,0 +1,387 @@
+@import "tailwindcss";
+
+@custom-variant modo-calmo (&:where(.modo-calmo, .modo-calmo *));
+
+@theme {
+  /* Tipografia do Design System */
+  --font-sans: "Atkinson Hyperlegible", system-ui, -apple-system, sans-serif;
+  --font-display: "Fredoka", "Atkinson Hyperlegible", system-ui, sans-serif;
+
+  /* Superfícies sensoriais calmas (Área Infantil TEA) */
+  --color-canvas: #F6F4EE;
+  --color-canvas-jogo: #F5F3EC;
+  --color-surface: #FCFBF8;
+  --color-surface-muted: #EFECE3;
+  --color-surface-border: #E5DFD2;
+  --color-surface-border-strong: #CFC7B6;
+
+  /* Superfícies editoriais quentes (Área dos Pais e Professores) */
+  --color-inst-bg: #F4F1EA;
+  --color-inst-surface: #FDFCFA;
+  --color-inst-subtle: #EFEBE2;
+  --color-inst-border: #E4DDD0;
+  --color-inst-border-strong: #CEC5B4;
+
+  /* Paleta acessível equilibrada + Verde-Petróleo editorial para Área dos Pais */
+  --color-ink: #1F2D4D;
+  --color-ink-muted: #56647D;
+  --color-brand: #2F6FD6;
+  --color-brand-deep: #1E54AD;
+  --color-brand-soft: #EAF2FF;
+  --color-pais: #5B82BA;
+  --color-pais-deep: #44689E;
+  --color-pais-soft: #EAF1FC;
+  --color-terracota: #D67456;
+  --color-terracota-soft: #FBECE6;
+  --color-success: #2D8A56;
+  --color-success-deep: #1F683F;
+  --color-success-soft: #E9F6EE;
+  --color-warn: #E8B638;
+  --color-warn-deep: #BA8C1D;
+  --color-warn-soft: #FDF6DF;
+  --color-danger: #C94440;
+  --color-danger-deep: #962B28;
+  --color-danger-soft: #FDECEC;
+}
+
+:root {
+  --tinta: #1F2D4D;
+  --tinta-suave: #56647D;
+  --azul: #2F6FD6;
+  --azul-sombra: #1E54AD;
+  --azul-claro: #EAF2FF;
+  --pais: #5B82BA;
+  --pais-sombra: #44689E;
+  --verde: #2D8A56;
+  --verde-sombra: #1F683F;
+  --verde-claro: #E9F6EE;
+  --amarelo: #E8B638;
+  --amarelo-sombra: #BA8C1D;
+  --amarelo-claro: #FDF6DF;
+  --creme: #FCFBF8;
+  --erro: #C94440;
+  --erro-sombra: #962B28;
+  --erro-claro: #FDECEC;
+  --borda-azul: #A8C9F2;
+
+  --inst-bg: #F4F1EA;
+  --inst-surface: #FDFCFA;
+  --inst-borda: #E4DDD0;
+  --inst-borda-forte: #CEC5B4;
+
+  --fonte-texto: "Atkinson Hyperlegible", system-ui, -apple-system, sans-serif;
+  --fonte-titulo: "Fredoka", "Atkinson Hyperlegible", system-ui, sans-serif;
+  --alvo-min: 44px;
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    min-height: 100vh;
+    color: var(--tinta);
+    font-family: var(--fonte-texto);
+    font-size: 16px;
+    line-height: 1.5;
+    background-color: #F6F4EE;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  button,
+  select {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--pais);
+    outline-offset: 2px;
+  }
+}
+
+/* Shell raiz e contextos de tela */
+.cc {
+  position: relative;
+  min-height: 100vh;
+  width: 100%;
+  color: var(--tinta);
+  font-family: var(--fonte-texto);
+  background-color: #F6F4EE;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  overflow-x: hidden;
+  transition: background-color 0.25s ease;
+}
+
+.cc.area-menu-cenario {
+  background-color: #F6F4EE;
+}
+
+.cc.area-jogo {
+  background-color: #F5F3EC;
+}
+
+.cc.area-institucional {
+  background: linear-gradient(180deg, #EFEBE1 0%, #F5F2EB 220px, #F6F4EE 100%);
+}
+
+.cc.area-login {
+  background-color: #FCFBF8;
+}
+
+/* Fonte ampliada (A+) */
+.cc.fonte-maior {
+  font-size: 19px;
+}
+
+/* Modo Calmo (TEA): remove animações/pulsos, aquece o fundo e reduz saturação dos estímulos */
+.cc.modo-calmo {
+  background-color: #F1EFE8;
+}
+
+.cc.modo-calmo .palco-jogo {
+  filter: saturate(0.8);
+}
+
+.cc.modo-calmo *,
+.cc.modo-calmo *::before,
+.cc.modo-calmo *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cc *,
+  .cc *::before,
+  .cc *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Cenário ilustrado reutilizável (Login e Vitória) */
+.fundo {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.fundo.fundo-local {
+  position: absolute;
+}
+
+.fundo-ceu {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: min(62vh, 520px);
+}
+
+.fundo-grama {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: clamp(130px, 19vw, 240px);
+}
+
+.titulo {
+  font-family: var(--fonte-titulo);
+  font-weight: 600;
+  line-height: 1.15;
+  margin: 0;
+}
+
+/* Fichas interativas usadas nos jogos */
+.ficha {
+  position: relative;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 76px;
+  padding: 10px;
+  border-radius: 22px;
+  border: 2px solid #E5DFD2;
+  background: #FCFBF8;
+  color: var(--tinta);
+  font-family: var(--fonte-titulo);
+  font-weight: 600;
+  box-shadow: 0 4px 0 #DDD6C6;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+  user-select: none;
+}
+
+.ficha:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: #B8CEEF;
+  box-shadow: 0 6px 0 #D5CEBE;
+}
+
+.ficha:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 #DDD6C6;
+}
+
+.ficha:disabled {
+  cursor: default;
+}
+
+.ficha.sel {
+  border-color: var(--azul);
+  background: #EAF2FF;
+  box-shadow: 0 0 0 3px rgba(47, 111, 214, 0.22), 0 4px 0 #B3CDEF;
+}
+
+.ficha.sobre {
+  border-color: var(--azul);
+  background: #EAF2FF;
+  transform: scale(1.03);
+}
+
+.ficha.certo {
+  border-color: var(--verde);
+  background: #E9F6EE;
+  box-shadow: 0 0 0 3px rgba(45, 138, 86, 0.22), 0 4px 0 #B5DFC6;
+}
+
+.ficha.tente {
+  border-color: var(--erro);
+  background: #FDECEC;
+  animation: balanca 0.42s ease;
+}
+
+.ficha.par {
+  opacity: 0.94;
+  border-color: var(--verde);
+}
+
+@keyframes balanca {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px); }
+  45% { transform: translateX(6px); }
+  70% { transform: translateX(-4px); }
+  85% { transform: translateX(3px); }
+}
+
+@keyframes confete-cai {
+  0% {
+    transform: translateY(-10vh) rotate(0deg);
+    opacity: 0.95;
+  }
+  100% {
+    transform: translateY(105vh) rotate(420deg);
+    opacity: 0;
+  }
+}
+
+.confete-particula {
+  position: fixed;
+  top: -16px;
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  pointer-events: none;
+  animation: confete-cai linear forwards;
+}
+
+/* Botões táteis para jogos (JogoFalar, JogoFrutas, ErrorBoundary) */
+.btn {
+  --btn-sombra: var(--azul-sombra);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-family: var(--fonte-titulo);
+  font-weight: 600;
+  font-size: 1rem;
+  border: 0;
+  border-radius: 16px;
+  padding: 10px 20px;
+  min-height: 46px;
+  background: var(--azul);
+  color: #FFFFFF;
+  box-shadow: 0 4px 0 var(--btn-sombra);
+  transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease;
+}
+
+.btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.03);
+}
+
+.btn:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 var(--btn-sombra);
+}
+
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn.sec {
+  --btn-sombra: var(--amarelo-sombra);
+  background: var(--amarelo);
+  color: #1F2D4D;
+}
+
+.btn.ok {
+  --btn-sombra: var(--verde-sombra);
+  background: var(--verde);
+  color: #FFFFFF;
+}
+
+.btn.neutro {
+  --btn-sombra: #D8D1C2;
+  background: #FCFBF8;
+  color: var(--tinta);
+  border: 1.5px solid #D8D1C2;
+}
+
+.btn.neutro:hover:not(:disabled) {
+  background: #F3EFE6;
+  filter: none;
+}
+
+.btn.peq,
+.btn.peq-acao {
+  min-height: 44px;
+  padding: 8px 16px;
+  font-size: 0.94rem;
+  border-radius: 14px;
+  box-shadow: 0 3px 0 var(--btn-sombra);
+}
+
+@media print {
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body,
+  .cc {
+    background: #FFFFFF !important;
+    color: #1F2D4D !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .rel-documento {
+    border: 1px solid #D8E5F3 !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+}

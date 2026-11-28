@@ -11,6 +11,7 @@ import {
 } from "../utils/sons";
 import Casca from "../components/Casca";
 import BloquinhoFruta from "../components/BloquinhoFruta";
+import { IconCheck } from "../components/IconesUI";
 
 function obterConfigFrutas(idade, total) {
   const nivel = String(idade);
@@ -500,7 +501,7 @@ export default function JogoFrutas(p) {
           className={`frutas-tabuleiro ${quadrado ? "quadrado-ativo" : ""}`}
           style={{
             gridTemplateColumns: `repeat(${cfg.tamanho}, 1fr)`,
-            borderColor: quadrado && frutaAtiva ? frutaAtiva.cor : "#ffffff",
+            borderColor: quadrado && frutaAtiva ? frutaAtiva.cor : "#E5DFD2",
           }}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
@@ -580,7 +581,8 @@ export default function JogoFrutas(p) {
               className="btn ok peq-acao"
               onClick={() => aplicarColheita(cadeiaRef.current, quadradoRef.current)}
             >
-              ✓ Juntar ({cadeia.length})
+              <IconCheck size={17} />
+              Juntar ({cadeia.length})
             </button>
           )}
           {cadeia.length > 0 && !semJogadas && (

@@ -1,54 +1,78 @@
-export default function Fundo() {
+import { cn } from "../lib/cn";
+
+/**
+ * Cenário ilustrado da marca (céu, sol suave, nuvens e colinas verdes).
+ * - variant="suave": usado no Menu Infantil com saturação calma para não gerar sobrecarga sensorial.
+ * - variant="login": usado no painel esquerdo do Login (posicionado localmente dentro do container).
+ * - variant="vitoria": usado como recompensa visual gentil no cartão de conclusão de partida.
+ */
+export default function Fundo({ variant = "suave", className = "" }) {
+  const local = variant === "login" || variant === "vitoria";
+  const opacidadeCeu = variant === "suave" ? 0.62 : variant === "vitoria" ? 0.72 : 0.92;
+  const opacidadeGrama = variant === "suave" ? 0.58 : variant === "vitoria" ? 0.72 : 0.92;
+
   return (
-    <div className="fundo" aria-hidden="true">
+    <div
+      className={cn(
+        "fundo",
+        local && "fundo-local",
+        className
+      )}
+      aria-hidden="true"
+    >
       <svg
         className="fundo-ceu"
         viewBox="0 0 800 500"
         preserveAspectRatio="xMidYMin slice"
+        style={{ opacity: opacidadeCeu }}
       >
-        <circle cx="670" cy="84" r="64" fill="#FFD95A" opacity=".32" />
-        <circle cx="670" cy="84" r="44" fill="#FFD95A" />
-        <g fill="#fff" opacity=".92">
-          <ellipse cx="120" cy="115" rx="54" ry="22" />
-          <ellipse cx="152" cy="96" rx="34" ry="24" />
-          <ellipse cx="92" cy="102" rx="28" ry="18" />
+        <defs>
+          <radialGradient id={`halo-sol-${variant}`} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#FFF7D6" stopOpacity="0.92" />
+            <stop offset="55%" stopColor="#FCE39C" stopOpacity="0.4" />
+            <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0" />
+          </radialGradient>
+        </defs>
 
-          <ellipse cx="480" cy="175" rx="46" ry="19" />
-          <ellipse cx="508" cy="159" rx="30" ry="20" />
+        <circle cx="678" cy="86" r="76" fill={`url(#halo-sol-${variant})`} />
+        <circle cx="678" cy="86" r="40" fill="#F8D878" />
 
-          <ellipse cx="185" cy="315" rx="44" ry="16" />
-          <ellipse cx="210" cy="301" rx="26" ry="18" />
+        <g fill="#FFFFFF" opacity="0.86">
+          <ellipse cx="118" cy="118" rx="54" ry="21" />
+          <ellipse cx="150" cy="100" rx="34" ry="23" />
+          <ellipse cx="90" cy="106" rx="28" ry="17" />
 
-          <ellipse cx="670" cy="290" rx="48" ry="18" />
-          <ellipse cx="644" cy="276" rx="28" ry="19" />
+          <ellipse cx="486" cy="182" rx="46" ry="18" />
+          <ellipse cx="514" cy="166" rx="30" ry="19" />
+
+          <ellipse cx="176" cy="322" rx="44" ry="16" />
+          <ellipse cx="202" cy="308" rx="26" ry="17" />
+
+          <ellipse cx="672" cy="296" rx="48" ry="17" />
+          <ellipse cx="646" cy="282" rx="28" ry="18" />
         </g>
       </svg>
 
       <svg
         className="fundo-grama"
-        viewBox="0 0 800 180"
+        viewBox="0 0 800 200"
         preserveAspectRatio="xMidYMax slice"
+        style={{ opacity: opacidadeGrama }}
       >
-        <path
-          d="M0 72 Q180 12 400 62 T800 36 V180 H0Z"
-          fill="#A6E3A1"
-        />
-        <path
-          d="M0 116 Q220 64 460 110 T800 88 V180 H0Z"
-          fill="#6FD08A"
-        />
-        <g>
+        <path d="M0 78 Q180 18 400 68 T800 42 V200 H0Z" fill="#B6E1B4" />
+        <path d="M0 122 Q220 72 460 116 T800 94 V200 H0Z" fill="#8CD29B" />
+        <g opacity="0.75">
           {[
-            [64, 148, "#FF6FB1"],
-            [176, 130, "#FFC93C"],
-            [310, 152, "#F25C54"],
-            [455, 134, "#fff"],
-            [590, 154, "#8E6CEF"],
-            [725, 136, "#FF9A2E"],
+            [64, 158, "#E899B8"],
+            [176, 140, "#F2CF6B"],
+            [310, 162, "#E38B85"],
+            [455, 144, "#FFFFFF"],
+            [590, 164, "#AE9CE6"],
+            [725, 146, "#EDAF74"],
           ].map(([x, y, c], i) => (
             <g key={i}>
-              <circle cx={x} cy={y} r="7.5" fill={c} />
-              <circle cx={x} cy={y} r="2.8" fill="#FFF3B0" />
+              <circle cx={x} cy={y} r="6.5" fill={c} />
+              <circle cx={x} cy={y} r="2.4" fill="#FFF6CC" />
             </g>
           ))}
         </g>

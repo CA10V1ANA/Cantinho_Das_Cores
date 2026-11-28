@@ -26,12 +26,15 @@ uvicorn app.main:app --reload --port 8000
 
 Na primeira inicialização, a API cria `data/cantinho_das_cores.sqlite3`, executa o `schema.sql` e insere o jogo `frutas`, que existe no Front-End mas não estava na lista inicial de INSERTs entregue pela equipe. A inicialização é idempotente.
 
-## Módulo 1 — Autenticação
-- `POST /api/auth/register` — recebe `name`, `email`, `password` e `accepted_terms` (obrigatório e precisa ser `true`). O campo `name` é aceito para compatibilidade com o contrato atual da API, mas o schema da equipe não possui coluna para nome do responsável; o nome público é apresentado usando a parte anterior ao `@` do e-mail.
-- `POST /api/auth/login` — e-mail e senha; a busca de e-mail não diferencia maiúsculas/minúsculas.
+## Módulo 1 — Autenticação e Privacidade (LGPD)
+- `POST /api/auth/register` — recebe `name`, `email`, `password` e `accepted_terms` (obrigatório `true`) e persiste o nome do responsável via migração idempotente em `init_db()`.
+- `POST /api/auth/login` — e-mail e senha (case-insensitive) com proteção contra força bruta.
 - `POST /api/auth/guest` — token temporário de visitante.
 - `GET /api/auth/me` — usuário atual.
-- `POST /api/auth/logout` — logout stateless; o cliente deve descartar o token.
+- `POST /api/auth/change-password` — altera a senha do responsável autenticado mediante confirmação da senha atual.
+- `POST /api/auth/forgot-password` e `POST /api/auth/reset-password` — fluxo de recuperação de senha por código temporário de uso único (15 min).
+- `DELETE /api/auth/me` — exclui a conta do responsável e todos os dados vinculados em cascata (Direito à Eliminação — LGPD Art. 18, VI).
+- `POST /api/auth/logout` — revoga o `jti` do token no banco (`tokens_revogados`) e encerra a sessão.
 
 Senhas são armazenadas exclusivamente como hash Argon2. O token JWT contém o ID numérico do responsável do SQLite.
 
@@ -106,8 +109,9 @@ Para o **Bloquinho de Frutas (`frutas`)**, a regra definitiva normaliza `acertos
 | `JWT_SECRET` | segredo de desenvolvimento | **Obrigatório em produção**: ≥ 32 caracteres aleatórios. Gere com `python -c "import secrets; print(secrets.token_urlsafe(48))"`. |
 | `ADMIN_API_KEY` | vazio | Chave administrativa (`X-Admin-Key`) exigida em `POST /api/system/backup` e `GET /api/system/backups`. |
 | `JWT_EXPIRE_MINUTES` | `60` | Validade do token (renovado automaticamente via `POST /api/auth/refresh`). |
-| `CORS_ORIGINS` | `http://localhost:5185,http://localhost:5173,https://ca10v1ana.github.io` | Origens do front separadas por vírgula. Em produção, só os domínios reais (ex.: URL da Vercel); `*` é recusado. |
-| `DATABASE_PATH` | `backend/data/cantinho_das_cores.sqlite3` | Caminho do SQLite em modo `WAL`. |
+| `CORS_ORIGINS` | `http://localhost:5185,http://localhost:5173,https://cantinho-das-cores.vercel.app` | Origens do front separadas por vírgula. Em produção, só os domínios reais (ex.: URL da Vercel); `*` é recusado. |
+| `DATABASE_URL` | vazio (usa SQLite) | URI PostgreSQL / Supabase (`postgresql://...`). Quando preenchida no Render, a API persiste tudo no Supabase. |
+| `DATABASE_PATH` | `backend/data/cantinho_das_cores.sqlite3` | Caminho do SQLite local em modo `WAL` (usado quando `DATABASE_URL` está vazio). |
 | `BACKUP_DIR` / `BACKUP_KEEP_COUNT` | `backend/data/backups` / `10` | Diretório e rotação automática de backups online. |
 | `AUTH_RATE_LIMIT_MAX_ATTEMPTS` / `WINDOW_SECONDS` | `5` / `60` | Proteção contra força bruta no login persistida no SQLite (`HTTP 429`). |
 | `REPORT_DELIVERY_MODE` / `SMTP_*` / `REPORT_WEBHOOK_URL` | `console` | Canal de envio de relatórios (`smtp`, `webhook` ou `console` somente em dev). |
@@ -133,8 +137,41 @@ A suíte usa um **banco SQLite temporário** (`tests/conftest.py` define `DATABA
 - Backup online sem parar a API: via `POST /api/system/backup` (com header `X-Admin-Key`) ou CLI `python -m scripts.backup_db create|list|restore`.
 - Deploy recomendado em SQLite puro: Front-End na **Vercel** (`vercel.json`) + Back-End FastAPI no **Render** (`render.yaml`), **Railway** ou **Fly.io** (`backend/Dockerfile`) com volume persistente montado em `/var/data` ou `/srv/backend/data`.
 
-## Pontos conhecidos / evoluções futuras
-- O cadastro ainda não grava o nome do responsável no banco porque a tabela `responsaveis` do `schema.sql` oficial não possui coluna `nome` (exibe-se a parte antes do `@` do e-mail).
-- Fluxo de recuperação de senha ("Esqueci minha senha") ainda não implementado.
+## Evoluções implementadas além do schema base
+- `init_db()` aplica migração automática e idempotente (`ALTER TABLE responsaveis ADD COLUMN nome TEXT` e tabela `tokens_recuperacao_senha`), preservando o `schema.sql` original intacto.
+- Preferência individual de voz por criança (`criancas.voz_ativa` ↔ `voice_enabled`), recuperação/alteração de senha e exclusão completa de conta conforme a LGPD (`DELETE /api/auth/me`).
 
 
+
+## Sugestão de prática em casa (IA revisada, só backend)
+- Os novos relatórios ganham, no fim do texto, a seção **"Sugestão de prática em casa"**, lida **somente** de `app/modules/reports/praticas_aprovadas.json` (catálogo local versionado). Sem item aprovado e válido para o nível da criança, o relatório sai igual ao de antes. Relatórios antigos não mudam.
+- Escolha: nível efetivo pela idade (≤ 8 → `8`, 9 → `9`, ≥ 10 → `10`). Dentro do nível, a prática aprovada que usa o jogo mais difícil da criança no período; se não houver, a primeira aprovada em ordem de `id`. Sem partidas no período, só um convite curto. Idade e desempenho são usados só no servidor.
+- Os relatórios também podem trazer **"Recado para {nome}"** (fala com a criança, de `recados_aprovados.json`) e **"Como ajudar em {jogo}"** na Dica para cada jogo difícil (fala com o adulto, de `dicas_aprovadas.json`). O nome entra só no servidor. Sem item aprovado, o texto fica igual.
+- O servidor chama a Groq **só ao gerar um relatório novo** (ver "IA ao vivo" abaixo). Nunca no login, nos jogos, ao abrir ou enviar relatórios.
+- Temas, IDs, nomes dos jogos e validação ficam em `app/praticas/` (sem banco e sem rede).
+
+### Gerar rascunhos (equipe do projeto)
+```bash
+cd backend
+python -m scripts.gerar_praticas --simular --lote 2          # sem rede; itens origem=simulacao
+python -m scripts.gerar_praticas --lote 3 --temas cores --niveis 8   # usa GROQ_API_KEY do backend/.env local
+python -m scripts.gerar_conteudo --tipo recado --lote 6 --niveis 8,9   # recados: situação × nível
+python -m scripts.gerar_conteudo --tipo dica --lote 6                  # dicas: uma por jogo
+```
+- Envia à Groq (`openai/gpt-oss-20b`) só os temas fixos, rótulos de situação/nível e o catálogo público de jogos. Não abre o banco.
+- Lote máximo de 6 combinações, uma chamada por combinação, **sem repetição automática**: para no primeiro erro.
+- Grava rascunhos em `data/praticas_rascunhos/`, `data/recados_rascunhos/` e `data/dicas_rascunhos/` (fora do Git). Itens inválidos ficam em `descartados` com o motivo.
+
+### Revisar e aprovar (obrigatório, sem tela)
+1. Leia o rascunho e corrija o texto se preciso. A validação automática é heurística e não substitui a revisão.
+2. Aprove com `python -m scripts.aprovar_rascunho --catalogo praticas|recados|dicas --rascunho data/<pasta>/<arquivo>.json --id <id> --revisor <iniciais> [--observacao "o que mudou"]`. O comando valida, grava `status`, `revisado_por`, `revisado_em`, aumenta `versao` e recusa id repetido.
+3. Itens `origem: "simulacao"` nunca são aceitos no catálogo aprovado.
+- `app/modules/reports/praticas_reserva_para_revisao.json` traz exemplos escritos à mão, ainda em rascunho, para a equipe revisar.
+
+
+## IA ao vivo no relatório (acompanhamento do progresso)
+- Ao gerar um relatório com partidas, o servidor compara o período com o anterior de mesmo tamanho (`reports/evolucao.py`) e escreve a seção **"Como {nome} evoluiu"** com regras fixas.
+- Com `GROQ_API_KEY` definida e `IA_AO_VIVO=true`, faz **uma** chamada à Groq (`app/ia/ao_vivo.py`) com um resumo **anônimo** (nível, situação de cada jogo agora e antes, tendência, faixas de partidas, jogos nunca tentados). Nunca nome, idade, e-mail, ids ou números.
+- A Groq devolve acompanhamento (para a família), recado (para a criança), dicas dos jogos difíceis e prática. Cada pedaço é validado; o que não passar é trocado pelo texto aprovado do catálogo. Quando a IA participa, o relatório termina com "Parte deste relatório foi escrita com ajuda de inteligência artificial."
+- Proteções (`app/ia/groq.py`): prazo de `IA_TIMEOUT_SEGUNDOS` (6 s), sem repetição, pausa de 10 min depois de falha (429, 401, 5xx, timeout), teto de `IA_TETO_DIARIO` chamadas por dia. Sem chave ou desligado → só catálogo.
+- Passo a passo para a hospedagem: `docs/groq-na-hospedagem.md`.

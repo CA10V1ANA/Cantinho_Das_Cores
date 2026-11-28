@@ -1,10 +1,42 @@
 import { useCallback, useEffect, useState } from "react";
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import {
+  CheckCircle2,
+  ChevronDown,
+  Clock,
+  FileDown,
+  Trophy,
+  User,
+  Users,
+} from "lucide-react";
 import { evolucao, historico, porJogo, resumo } from "../services/dashboard";
+import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, CloudToast, Select } from "../components/ui";
+import { cn } from "../lib/cn";
+import { AvatarCrianca } from "../utils/avatarCrianca";
+import { construirDadosPainel } from "../utils/relatorioDados";
 import Relatorios from "./Relatorios";
 
 function formatarDataCurta(iso) {
   try {
-    return new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+    const comFuso = /(Z|[+-]\d\d:\d\d)$/.test(String(iso)) ? iso : `${iso}Z`;
+    return new Date(comFuso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+  } catch {
+    return "";
+  }
+}
+
+function formatarDataCompleta(iso) {
+  try {
+    const comFuso = /(Z|[+-]\d\d:\d\d)$/.test(String(iso)) ? iso : `${iso}Z`;
+    return new Date(comFuso).toLocaleDateString("pt-BR");
   } catch {
     return "";
   }
@@ -14,142 +46,150 @@ function formatarTempo(seg) {
   if (seg === null || seg === undefined) return "—";
   const total = Math.round(seg);
   const m = Math.floor(total / 60);
-  return m ? `${m} min ${String(total % 60).padStart(2, "0")} s` : `${total} s`;
+  return m ? `${m}m ${String(total % 60).padStart(2, "0")}s` : `${total}s`;
 }
 
 const pontos = (v) => (v === null || v === undefined ? "—" : `${Math.round(v)}`);
 
 const PERIODOS = [
-  { id: "", rotulo: "Todo o período" },
   { id: "7", rotulo: "7 dias" },
   { id: "30", rotulo: "30 dias" },
+  { id: "", rotulo: "Todo o período" },
 ];
 
-function GraficoEvolucao({ serie }) {
-  if (!serie.length) return null;
+// Paleta editorial quente e diversa para as barras de Desempenho por Jogo
+const COR_BARRA_JOGO = {
+  cores: "#5C89C7",
+  encaixe: "#3B9B7E",
+  corforma: "#9A82D1",
+  ligar: "#E0AE4C",
+  falar: "#DE8668",
+  frutas: "#D47B8B",
+};
 
-  const largura = 580;
-  const altura = 200;
-  const padEsq = 44;
-  const padDir = 22;
-  const padTopo = 28;
-  const padBase = 34;
-  const utilW = largura - padEsq - padDir;
-  const utilH = altura - padTopo - padBase;
-
-  const pontos = serie.map((item, idx) => {
-    const x =
-      serie.length === 1
-        ? padEsq + utilW / 2
-        : padEsq + (idx / (serie.length - 1)) * utilW;
-    const y = padTopo + ((100 - item.taxa) / 100) * utilH;
-    return { ...item, x, y };
-  });
-
-  const linha = pontos.map((pt) => `${pt.x},${pt.y}`).join(" ");
-  const area =
-    pontos.length > 1
-      ? `${pontos[0].x},${padTopo + utilH} ${linha} ${pontos[pontos.length - 1].x},${
-          padTopo + utilH
-        }`
-      : "";
-
+function TooltipEvolucao({ active, payload }) {
+  if (!active || !payload?.length) return null;
+  const pt = payload[0].payload;
   return (
-    <div className="pais-grafico-wrap">
-      <svg
-        viewBox={`0 0 ${largura} ${altura}`}
-        className="pais-grafico"
-        role="img"
-        aria-label="Gráfico de evolução da pontuação média por dia"
-      >
-        {[0, 50, 100].map((v) => {
-          const y = padTopo + ((100 - v) / 100) * utilH;
-          return (
-            <g key={v}>
-              <line
-                x1={padEsq}
-                y1={y}
-                x2={largura - padDir}
-                y2={y}
-                stroke="rgba(43, 58, 103, 0.14)"
-                strokeDasharray="4 4"
-              />
-              <text
-                x={padEsq - 8}
-                y={y + 4}
-                textAnchor="end"
-                fontSize="12"
-                fontWeight="700"
-                fill="#4E6396"
-              >
-                {v}%
-              </text>
-            </g>
-          );
-        })}
-
-        {area && <polygon points={area} fill="rgba(45, 127, 249, 0.14)" />}
-
-        {pontos.length > 1 && (
-          <polyline
-            points={linha}
-            fill="none"
-            stroke="#2D7FF9"
-            strokeWidth="4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        )}
-
-        {pontos.map((pt) => (
-          <g key={pt.id}>
-            <circle
-              cx={pt.x}
-              cy={pt.y}
-              r="6.5"
-              fill={pt.taxa >= 80 ? "#24A159" : pt.taxa >= 60 ? "#2D7FF9" : "#FF9A2E"}
-              stroke="#FFFFFF"
-              strokeWidth="2.5"
-            />
-            <title>
-              {`${pt.rotulo}: pontuação média ${pt.taxa}% (${pt.partidas} partida(s) no dia)`}
-            </title>
-            <text
-              x={pt.x}
-              y={pt.y - 10}
-              textAnchor="middle"
-              fontSize="11"
-              fontWeight="700"
-              fill="#2B3A67"
-            >
-              {pt.taxa}%
-            </text>
-            <text
-              x={pt.x}
-              y={altura - 10}
-              textAnchor="middle"
-              fontSize="11"
-              fill="#4E6396"
-            >
-              {pt.rotulo}
-            </text>
-          </g>
-        ))}
-      </svg>
+    <div className="rounded-xl border border-inst-border bg-white px-3 py-2 text-xs shadow-lg">
+      <p className="m-0 font-bold text-ink">
+        {pt.taxa}% · {pt.rotulo}
+      </p>
+      <p className="mt-0.5 mb-0 text-ink-muted">
+        {pt.partidas} {pt.partidas === 1 ? "partida concluída" : "partidas concluídas"}
+      </p>
     </div>
   );
 }
 
-export default function PainelPais({ visitante, criancas, criancaId, onSelecionarCrianca, onIrPerfis }) {
+function GraficoEvolucao({ serie }) {
+  if (!serie.length) return null;
+
+  return (
+    <div
+      className="h-72 w-full sm:h-80 lg:h-[360px]"
+      role="img"
+      aria-label="Gráfico de evolução da pontuação média por dia"
+    >
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={serie} margin={{ top: 14, right: 16, left: -14, bottom: 4 }}>
+          <defs>
+            <linearGradient id="areaPontuacao" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#5B82BA" stopOpacity={0.34} />
+              <stop offset="95%" stopColor="#5B82BA" stopOpacity={0.03} />
+            </linearGradient>
+          </defs>
+          <CartesianGrid strokeDasharray="3 4" stroke="#E4DDD0" />
+          <XAxis
+            dataKey="rotulo"
+            tick={{ fontSize: 12, fill: "#697386", fontWeight: 500 }}
+            axisLine={{ stroke: "#D5CEBE" }}
+            tickLine={false}
+            dy={6}
+          />
+          <YAxis
+            domain={[0, 100]}
+            ticks={[0, 20, 40, 60, 80, 100]}
+            tickFormatter={(v) => (v === 100 ? "100%" : `${v}`)}
+            tick={{ fontSize: 12, fill: "#697386", fontWeight: 500 }}
+            axisLine={false}
+            tickLine={false}
+          />
+          <Tooltip content={<TooltipEvolucao />} />
+          <Area
+            type="monotone"
+            dataKey="taxa"
+            stroke="#5B82BA"
+            strokeWidth={3}
+            fill="url(#areaPontuacao)"
+            dot={{ r: 4, fill: "#5B82BA", stroke: "#FDFCFA", strokeWidth: 2 }}
+            activeDot={{ r: 6.5, fill: "#44689E", stroke: "#FDFCFA", strokeWidth: 2.5 }}
+          />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+function KpiCard({ label, value, accent, icon: Icon, iconTone, topAccent }) {
+  return (
+    <Card tone="institutional" className="relative overflow-hidden px-4 py-4 sm:px-5">
+      <span
+        className="absolute inset-x-0 top-0 h-1"
+        style={{ backgroundColor: topAccent }}
+        aria-hidden="true"
+      />
+      <div className="flex items-center gap-3.5 pt-0.5">
+        <span
+          className={cn(
+            "flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl",
+            iconTone
+          )}
+          aria-hidden="true"
+        >
+          <Icon size={21} strokeWidth={2} />
+        </span>
+        <div className="min-w-0">
+          <span className="block text-xs font-semibold text-ink-muted leading-snug">
+            {label}
+          </span>
+          <div className="mt-0.5 flex items-baseline gap-1.5">
+            <strong className="font-display text-2xl font-semibold text-ink tabular-nums leading-tight">
+              {value}
+            </strong>
+            {accent && (
+              <span className="text-xs font-bold text-pais truncate">{accent}</span>
+            )}
+          </div>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+export default function PainelPais({
+  visitante,
+  criancas,
+  criancaId,
+  calmo = false,
+  onSelecionarCrianca,
+  onIrPerfis,
+  onEntrarConta,
+}) {
   const [dias, setDias] = useState("");
   const [jogoFiltro, setJogoFiltro] = useState("");
   const [dados, setDados] = useState(null);
   const [carregando, setCarregando] = useState(false);
   const [erro, setErro] = useState("");
+  const [exportandoPdf, setExportandoPdf] = useState(false);
+  const [erroPdf, setErroPdf] = useState("");
+  const [msgPdf, setMsgPdf] = useState("");
   const [mais, setMais] = useState({ carregando: false, erro: "" });
 
   const crianca = criancas.find((c) => String(c.id) === String(criancaId)) || null;
-  const idCrianca = crianca?.id;
+  const idCrianca = crianca ? criancaId : null;
+  const nomeCrianca = crianca ? String(crianca.name || "") : "";
+  const idadeCrianca = crianca ? crianca.age : "";
 
   const carregar = useCallback(async () => {
     if (!idCrianca) return;
@@ -161,7 +201,7 @@ export default function PainelPais({ visitante, criancas, criancaId, onSeleciona
         resumo(idCrianca, d),
         porJogo(idCrianca, d),
         evolucao(idCrianca, d, jogoFiltro || undefined),
-        historico(idCrianca, jogoFiltro || undefined, 15, 0),
+        historico(idCrianca, jogoFiltro || undefined, 8, 0, d),
       ]);
       setDados({ res, jogos, evo, hist });
     } catch (e) {
@@ -174,14 +214,67 @@ export default function PainelPais({ visitante, criancas, criancaId, onSeleciona
   useEffect(() => {
     // oxlint-disable-next-line react/set-state-in-effect -- busca de dados ao montar/trocar filtro; o loading faz parte do fluxo
     setDados(null);
+    setErroPdf("");
+    setMsgPdf("");
     carregar();
   }, [carregar]);
+
+  const exportarPdf = async () => {
+    if (exportandoPdf || !dados?.res) return;
+    setErroPdf("");
+    setMsgPdf("");
+    setExportandoPdf(true);
+    try {
+      let evoCompleto = dados.evo;
+      let histCompleto = dados.hist.items;
+      if (jogoFiltro) {
+        const d = dias || undefined;
+        const [evoGeral, histGeral] = await Promise.all([
+          evolucao(idCrianca, d),
+          historico(idCrianca, undefined, 12, 0, d),
+        ]);
+        evoCompleto = evoGeral;
+        histCompleto = histGeral.items;
+      }
+      const dadosPdf = construirDadosPainel({
+        nomeCrianca,
+        idadeCrianca,
+        dias,
+        res: dados.res,
+        jogos: dados.jogos,
+        evo: evoCompleto,
+        itens: histCompleto,
+      });
+      const { exportarRelatorioPdf } = await import("../utils/pdfRelatorio");
+      const slug = (nomeCrianca || "crianca")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "");
+      const sufixoPeriodo = dias ? `${dias}d` : "completo";
+      await exportarRelatorioPdf(dadosPdf, {
+        nomeArquivo: `desempenho-${slug || "crianca"}-${sufixoPeriodo}.pdf`,
+      });
+      setMsgPdf("PDF do painel de desempenho baixado com sucesso.");
+    } catch {
+      setErroPdf("Não foi possível gerar o PDF agora. Tente novamente em instantes.");
+    } finally {
+      setExportandoPdf(false);
+    }
+  };
 
   const verMais = async () => {
     if (mais.carregando || !dados) return;
     setMais({ carregando: true, erro: "" });
     try {
-      const pagina = await historico(idCrianca, jogoFiltro || undefined, 15, dados.hist.items.length);
+      const pagina = await historico(
+        idCrianca,
+        jogoFiltro || undefined,
+        10,
+        dados.hist.items.length,
+        dias || undefined
+      );
       setDados((d) => ({ ...d, hist: { ...pagina, items: [...d.hist.items, ...pagina.items] } }));
       setMais({ carregando: false, erro: "" });
     } catch (e) {
@@ -191,23 +284,47 @@ export default function PainelPais({ visitante, criancas, criancaId, onSeleciona
 
   if (visitante) {
     return (
-      <section className="pais-painel" aria-label="Painel de acompanhamento para pais e professores">
-        <h2 className="pais-titulo">Acompanhamento de Desempenho</h2>
-        <p className="aviso-api">Entre com uma conta de responsável para acompanhar o desempenho das crianças.</p>
+      <section className="flex w-full flex-col gap-5" aria-label="Painel de acompanhamento para pais e professores">
+        <Card tone="institutional" className="p-6">
+          <h1 className="font-display text-2xl font-semibold text-ink m-0">
+            Acompanhamento Pedagógico
+          </h1>
+          <p className="mt-1 mb-4 text-sm text-ink-muted">
+            Indicadores pedagógicos, evolução por atividade e relatórios para famílias e escolas.
+          </p>
+          <Alert variant="info">
+            <span>
+              Entre com uma conta de responsável para acompanhar o desempenho das crianças e gerar relatórios.
+            </span>
+            {onEntrarConta && (
+              <Button variant="institutional" size="sm" onClick={onEntrarConta}>
+                <User size={16} />
+                Entrar com conta de responsável
+              </Button>
+            )}
+          </Alert>
+        </Card>
       </section>
     );
   }
 
   if (!crianca) {
     return (
-      <section className="pais-painel" aria-label="Painel de acompanhamento para pais e professores">
-        <h2 className="pais-titulo">Acompanhamento de Desempenho</h2>
-        <p className="aviso-api">
-          Cadastre um perfil de criança para acompanhar o desempenho.{" "}
-          <button type="button" className="btn sec peq" onClick={onIrPerfis}>
-            Abrir perfis
-          </button>
-        </p>
+      <section className="flex w-full flex-col gap-5" aria-label="Painel de acompanhamento para pais e professores">
+        <Card tone="institutional" className="p-6">
+          <h1 className="font-display text-2xl font-semibold text-ink m-0">
+            Acompanhamento Pedagógico
+          </h1>
+          <p className="mt-1 mb-4 text-sm text-ink-muted">
+            Cadastre ao menos um perfil de criança para iniciar o acompanhamento pedagógico.
+          </p>
+          <Alert variant="info">
+            <span>Cadastre um perfil de criança para acompanhar o desempenho e gerar relatórios.</span>
+            <Button variant="institutional" size="sm" onClick={onIrPerfis}>
+              Abrir perfis
+            </Button>
+          </Alert>
+        </Card>
       </section>
     );
   }
@@ -224,194 +341,324 @@ export default function PainelPais({ visitante, criancas, criancaId, onSeleciona
       partidas: p.completed_matches,
     }));
 
+  const deltaEvolucao =
+    serie.length >= 2 ? serie[serie.length - 1].taxa - serie[0].taxa : null;
+  const rotuloDelta =
+    deltaEvolucao === null
+      ? undefined
+      : deltaEvolucao > 0
+        ? `+${deltaEvolucao}% no período`
+        : deltaEvolucao < 0
+          ? `${deltaEvolucao}% no período`
+          : "estável";
+
   return (
-    <section className="pais-painel" aria-label="Painel de acompanhamento para pais e professores">
-      <div className="pais-cabecalho">
-        <div>
-          <h2 className="pais-titulo">Acompanhamento de Desempenho</h2>
-          <p className="pais-subtitulo">
-            Pontuação, tempo e acertos consideram só as partidas concluídas. Partidas abandonadas aparecem nas contagens e
-            no histórico.
-          </p>
+    <section className="flex w-full flex-col gap-5" aria-label="Painel de acompanhamento para pais e professores">
+      {/* SUBCABEÇALHO EDITORIAL QUENTE */}
+      <div className="no-print flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="font-display text-xl sm:text-2xl font-semibold text-ink m-0">
+            Acompanhamento Pedagógico
+          </h1>
+
+          {criancas.length > 1 ? (
+            <div className="relative inline-flex items-center">
+              <AvatarCrianca
+                criancaId={criancaId}
+                nome={nomeCrianca}
+                size="sm"
+                className="pointer-events-none absolute left-2"
+              />
+              <select
+                aria-label="Selecionar criança"
+                value={criancaId}
+                onChange={(e) => onSelecionarCrianca(e.target.value)}
+                className="min-h-9 appearance-none rounded-full border border-inst-border bg-inst-surface py-1 pl-10 pr-8 text-sm font-semibold text-ink shadow-2xs transition-colors hover:border-inst-border-strong focus-visible:border-pais focus-visible:outline-none"
+              >
+                {criancas.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} · {c.age} anos
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                size={15}
+                className="pointer-events-none absolute right-2.5 text-ink-muted"
+                aria-hidden="true"
+              />
+            </div>
+          ) : (
+            <span className="inline-flex min-h-9 items-center gap-2 rounded-full border border-inst-border bg-inst-surface px-2.5 py-1 pr-3.5 text-sm font-semibold text-ink shadow-2xs">
+              <AvatarCrianca
+                criancaId={criancaId}
+                nome={nomeCrianca}
+                size="sm"
+              />
+              <span>
+                {nomeCrianca} · {idadeCrianca} anos
+              </span>
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div
+            className="inline-flex rounded-xl border border-inst-border bg-inst-surface p-1 shadow-2xs"
+            role="group"
+            aria-label="Período"
+          >
+            {PERIODOS.map((p) => {
+              const ativo = dias === p.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  aria-pressed={ativo}
+                  onClick={() => setDias(p.id)}
+                  className={cn(
+                    "min-h-8 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors sm:px-3",
+                    ativo
+                      ? "bg-pais text-white font-bold shadow-2xs"
+                      : "text-ink-muted hover:text-ink"
+                  )}
+                >
+                  {p.rotulo}
+                </button>
+              );
+            })}
+          </div>
+
+          {res && res.total_matches > 0 && (
+            <Button
+              variant="institutional"
+              size="sm"
+              disabled={exportandoPdf}
+              aria-busy={exportandoPdf}
+              onClick={exportarPdf}
+            >
+              <FileDown size={15} />
+              {exportandoPdf ? "Gerando PDF…" : "Exportar PDF"}
+            </Button>
+          )}
         </div>
       </div>
 
-      <div className="pais-filtros">
-        {criancas.length > 1 && (
-          <label className="pais-filtro-campo" htmlFor="filtro-crianca">
-            <span>Criança</span>
-            <select id="filtro-crianca" value={criancaId} onChange={(e) => onSelecionarCrianca(e.target.value)}>
-              {criancas.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} ({c.age} anos)
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <label className="pais-filtro-campo" htmlFor="filtro-jogo">
-          <span>Jogo (evolução e histórico)</span>
-          <select id="filtro-jogo" value={jogoFiltro} onChange={(e) => setJogoFiltro(e.target.value)}>
-            <option value="">Todos os jogos</option>
-            {(dados?.jogos || []).map((j) => (
-              <option key={j.game_id} value={j.game_id}>
-                {j.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="pais-filtro-idades" role="group" aria-label="Período">
-          {PERIODOS.map((p) => (
-            <button key={p.id} type="button" className={`chip ${dias === p.id ? "on" : ""}`} aria-pressed={dias === p.id} onClick={() => setDias(p.id)}>
-              {p.rotulo}
-            </button>
-          ))}
-        </div>
-      </div>
+      <CloudToast
+        message={erroPdf || msgPdf}
+        variant={erroPdf ? "error" : "success"}
+        onClose={() => {
+          setErroPdf("");
+          setMsgPdf("");
+        }}
+      />
 
-      {carregando && !dados && <p role="status">Carregando indicadores…</p>}
-      {erro && (
-        <p className="aviso-api" role="alert">
-          {erro}{" "}
-          <button type="button" className="btn sec peq" onClick={carregar}>
-            Tentar de novo
-          </button>
+      {carregando && !dados && (
+        <p className="no-print py-8 text-center text-sm font-semibold text-ink-muted" role="status">
+          Carregando indicadores…
         </p>
       )}
 
+      {erro && (
+        <Alert variant="error" className="no-print">
+          <span>{erro}</span>
+          <Button variant="outlineInst" size="sm" onClick={carregar}>
+            Tentar de novo
+          </Button>
+        </Alert>
+      )}
+
       {res && res.total_matches === 0 && (
-        <p className="aviso-api">
-          {crianca.name} ainda não tem partidas {dias ? "neste período" : "registradas"}. Os indicadores aparecem depois que ela jogar.
-        </p>
+        <Alert variant="info" className="no-print">
+          <span>
+            {crianca.name} ainda não tem partidas {dias ? "neste período" : "registradas"}. Os indicadores aparecem
+            assim que ela jogar.
+          </span>
+        </Alert>
       )}
 
       {res && res.total_matches > 0 && (
         <>
-          <div className="pais-kpis">
-            <article className="pais-kpi">
-              <span className="kpi-rotulo">Partidas</span>
-              <strong className="kpi-valor">{res.total_matches}</strong>
-              <span className="kpi-detalhe">
-                {res.completed_matches} concluídas · {res.abandoned_matches} abandonadas
-              </span>
-            </article>
-            <article className="pais-kpi">
-              <span className="kpi-rotulo">Taxa de conclusão</span>
-              <strong className="kpi-valor">{res.completion_rate}%</strong>
-              <span className="kpi-detalhe">das partidas iniciadas</span>
-            </article>
-            <article className="pais-kpi">
-              <span className="kpi-rotulo">Pontuação média</span>
-              <strong className="kpi-valor">{res.average_score === null ? "—" : `${pontos(res.average_score)}%`}</strong>
-              <span className="kpi-detalhe">
-                {res.average_score === null ? "Nenhuma partida concluída" : `${res.total_correct} acertos · ${res.total_errors} ${res.total_errors === 1 ? "erro" : "erros"}`}
-              </span>
-            </article>
-            <article className="pais-kpi">
-              <span className="kpi-rotulo">Tempo médio</span>
-              <strong className="kpi-valor kpi-texto">{formatarTempo(res.average_duration_seconds)}</strong>
-              <span className="kpi-detalhe">por partida concluída</span>
-            </article>
+          {/* 4 CARDS DE KPI COM PALETA QUENTE DIVERSIFICADA */}
+          <div className="no-print grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+            <KpiCard
+              label="Partidas Concluídas"
+              value={res.completed_matches}
+              accent={res.abandoned_matches > 0 ? `de ${res.total_matches}` : undefined}
+              icon={Users}
+              iconTone="bg-[#EFE9FA] text-[#6F52B8]"
+              topAccent="#9A82D1"
+            />
+            <KpiCard
+              label="Pontuação Média"
+              value={res.average_score === null ? "—" : `${pontos(res.average_score)}%`}
+              accent={rotuloDelta}
+              icon={Trophy}
+              iconTone="bg-[#FDF3DA] text-[#B37E14]"
+              topAccent="#E0AE4C"
+            />
+            <KpiCard
+              label="Tempo Médio"
+              value={formatarTempo(res.average_duration_seconds)}
+              icon={Clock}
+              iconTone="bg-pais-soft text-pais"
+              topAccent="#5B82BA"
+            />
+            <KpiCard
+              label="Taxa de Conclusão"
+              value={`${res.completion_rate}%`}
+              icon={CheckCircle2}
+              iconTone="bg-terracota-soft text-terracota"
+              topAccent="#DE8668"
+            />
           </div>
 
-          <div className="pais-bloco">
-            <div className="pais-bloco-topo">
-              <h3>Evolução da pontuação média por dia</h3>
-              <span className="pais-legenda">{serie.length ? (serie.length === 1 ? "1 dia com partidas concluídas" : `Últimos ${serie.length} dias com partidas concluídas`) : ""}</span>
-            </div>
-            {serie.length > 0 ? (
-              <GraficoEvolucao serie={serie} />
-            ) : (
-              <p>Sem partidas concluídas para montar o gráfico neste filtro.</p>
-            )}
-          </div>
-
-          <div className="pais-bloco">
-            <div className="pais-bloco-topo">
-              <h3>Desempenho por jogo</h3>
-            </div>
-            <div className="pais-matriz">
-              {dados.jogos.map((j) => (
-                <div key={j.game_id} className="matriz-card">
-                  <div className="matriz-topo">
-                    <strong>{j.name}</strong>
-                    <span className="kpi-badge">
-                      {j.total_matches === 0 ? "Sem partidas" : `${j.completed_matches}/${j.total_matches} concluídas`}
-                    </span>
-                  </div>
-                  <div className="matriz-barra-fundo" aria-hidden="true">
-                    <div className="matriz-barra-preench" style={{ width: `${j.average_score ?? 0}%` }} />
-                  </div>
-                  <div className="matriz-numeros">
-                    <span>
-                      {j.average_score === null
-                        ? j.total_matches === 0
-                          ? "Ainda não jogou"
-                          : "Nenhuma partida concluída"
-                        : `${j.total_errors} ${j.total_errors === 1 ? "erro" : "erros"} · ${formatarTempo(j.average_duration_seconds)}`}
-                    </span>
-                    <strong>{j.average_score === null ? "—" : `${pontos(j.average_score)}%`}</strong>
-                  </div>
-                  {j.abandoned_matches > 0 && <small>{j.abandoned_matches} abandonada(s)</small>}
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="pais-bloco">
-            <div className="pais-bloco-topo">
-              <h3>Histórico de atividades</h3>
-              <span className="pais-legenda">
-                {dados.hist.items.length} de {dados.hist.total}
-              </span>
-            </div>
-            {dados.hist.items.length === 0 ? (
-              <p>Nenhuma atividade para este jogo.</p>
-            ) : (
-              <div className="pais-tabela-wrap">
-                <table className="pais-tabela">
-                  <thead>
-                    <tr>
-                      <th>Jogo</th>
-                      <th>Situação</th>
-                      <th>Acertos</th>
-                      <th>Erros</th>
-                      <th>Pontuação</th>
-                      <th>Tempo</th>
-                      <th>Data</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {dados.hist.items.map((r) => (
-                      <tr key={r.id}>
-                        <td>{r.game_name}</td>
-                        <td>{r.completed ? "Concluída" : "Abandonada"}</td>
-                        <td className="num-ok">{r.correct_answers}</td>
-                        <td>{r.incorrect_answers}</td>
-                        <td>{r.completed ? <strong>{r.score}%</strong> : "—"}</td>
-                        <td>{formatarTempo(r.duration_seconds)}</td>
-                        <td>{formatarDataCurta(r.played_at)}</td>
-                      </tr>
+          {/* BENTO GRID ASSIMÉTRICO */}
+          <div className="no-print grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
+            <Card tone="institutional" className="lg:col-span-6">
+              <CardHeader className="pb-2">
+                <CardTitle>Evolução da Pontuação</CardTitle>
+                {(dados?.jogos || []).length > 0 && (
+                  <Select
+                    aria-label="Filtrar evolução por jogo"
+                    value={jogoFiltro}
+                    onChange={(e) => setJogoFiltro(e.target.value)}
+                    className="min-h-8 w-auto rounded-lg py-1 pl-2.5 pr-7 text-xs font-semibold"
+                  >
+                    <option value="">Todos os jogos</option>
+                    {dados.jogos.map((j) => (
+                      <option key={j.game_id} value={j.game_id}>
+                        {j.name}
+                      </option>
                     ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-            {mais.erro && (
-              <p className="erro" role="alert">
-                {mais.erro}
-              </p>
-            )}
-            {dados.hist.items.length < dados.hist.total && (
-              <button type="button" className="btn sec peq" disabled={mais.carregando} onClick={verMais}>
-                {mais.carregando ? "Carregando…" : "Ver mais"}
-              </button>
-            )}
+                  </Select>
+                )}
+              </CardHeader>
+              <CardContent className="pt-1">
+                {serie.length > 0 ? (
+                  <GraficoEvolucao serie={serie} />
+                ) : (
+                  <p className="py-16 text-center text-sm text-ink-muted">
+                    Sem partidas concluídas para montar o gráfico neste filtro.
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+
+            <div className="flex flex-col gap-5 lg:col-span-6">
+              <Card tone="institutional">
+                <CardHeader className="pb-2">
+                  <CardTitle>Desempenho por Jogo</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3.5">
+                  {dados.jogos.map((j) => {
+                    const pct = j.average_score === null ? 0 : Math.round(j.average_score);
+                    const cor = COR_BARRA_JOGO[j.game_id] || "#5B82BA";
+                    return (
+                      <div
+                        key={j.game_id}
+                        className="space-y-1.5"
+                        title={
+                          j.total_matches === 0
+                            ? "Ainda não jogou"
+                            : `${j.completed_matches}/${j.total_matches} concluídas · ${j.total_errors} erro(s) · ${formatarTempo(j.average_duration_seconds)}`
+                        }
+                      >
+                        <div className="flex items-center justify-between gap-2 text-sm">
+                          <span className="font-semibold text-ink">{j.name}</span>
+                          <span className="text-xs font-bold text-ink tabular-nums">
+                            {j.average_score === null ? "—" : `(${pct}%)`}
+                          </span>
+                        </div>
+                        <div
+                          className="h-2.5 w-full overflow-hidden rounded-full bg-inst-subtle"
+                          aria-hidden="true"
+                        >
+                          <div
+                            className="h-full rounded-full transition-all duration-300"
+                            style={{ width: `${pct}%`, backgroundColor: cor }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </CardContent>
+              </Card>
+
+              <Card tone="institutional">
+                <CardHeader className="pb-2">
+                  <CardTitle>Histórico Recente</CardTitle>
+                  <span className="text-xs font-semibold text-ink-muted">
+                    {dados.hist.items.length} de {dados.hist.total}
+                  </span>
+                </CardHeader>
+                <CardContent>
+                  {dados.hist.items.length === 0 ? (
+                    <p className="m-0 text-sm text-ink-muted">Nenhuma atividade para este filtro.</p>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full border-collapse text-left text-sm">
+                        <thead>
+                          <tr className="border-b border-inst-border text-xs font-semibold text-ink-muted">
+                            <th className="py-2 pr-3 font-semibold">Jogo</th>
+                            <th className="py-2 px-2 font-semibold">Data</th>
+                            <th className="py-2 px-2 font-semibold">Pontuação</th>
+                            <th className="py-2 pl-2 text-right font-semibold">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-inst-border/70">
+                          {dados.hist.items.map((r) => (
+                            <tr key={r.id} className="hover:bg-inst-subtle/40 transition-colors">
+                              <td className="py-2.5 pr-3 font-semibold text-ink">{r.game_name}</td>
+                              <td className="py-2.5 px-2 text-xs text-ink-muted tabular-nums whitespace-nowrap">
+                                {formatarDataCompleta(r.played_at)}
+                              </td>
+                              <td className="py-2.5 px-2 font-semibold text-ink tabular-nums">
+                                {r.completed ? `${r.score}%` : "—"}
+                              </td>
+                              <td className="py-2.5 pl-2 text-right">
+                                <Badge variant={r.completed ? "success" : "warning"}>
+                                  {r.completed ? "Concluída" : "Abandonada"}
+                                </Badge>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {mais.erro && (
+                    <Alert variant="error" className="mt-3">
+                      {mais.erro}
+                    </Alert>
+                  )}
+
+                  {dados.hist.items.length < dados.hist.total && (
+                    <div className="mt-3 flex justify-center">
+                      <Button
+                        variant="outlineInst"
+                        size="sm"
+                        disabled={mais.carregando}
+                        aria-busy={mais.carregando}
+                        onClick={verMais}
+                      >
+                        {mais.carregando ? "Carregando…" : "Ver mais atividades"}
+                      </Button>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
           </div>
         </>
       )}
 
-      <Relatorios criancaId={crianca.id} nomeCrianca={crianca.name} />
+      <Relatorios
+        criancaId={crianca.id}
+        nomeCrianca={crianca.name}
+        idadeCrianca={idadeCrianca}
+        calmo={calmo}
+      />
     </section>
   );
 }

@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
+import { MotionConfig } from "motion/react";
 import {
   cancelarFala,
   definirNomeVoz,
@@ -10,12 +11,14 @@ import {
   obterNomeVoz,
 } from "./utils/voz";
 import { definirEfeitosAtivos } from "./utils/sons";
+import { lerRotaAtual, sincronizarUrl, tituloParaEstado } from "./utils/rotas";
 import { definirAoExpirar, lerExpiracaoToken, lerToken, salvarToken } from "./services/api";
 import * as authApi from "./services/auth";
 import * as criancasApi from "./services/criancas";
 import { listarJogos } from "./services/jogos";
+import { porJogo } from "./services/dashboard";
 import { montarPayload, registrarPartida } from "./services/partidas";
-import Fundo from "./components/Fundo";
+import { CloudToast } from "./components/ui";
 import Login from "./pages/Login";
 import Menu from "./pages/Menu";
 import JogoCores from "./games/JogoCores";
@@ -36,14 +39,19 @@ const META_JOGOS = {
 };
 
 const CHAVE_FILA = "cc_fila_partidas";
+const CHAVE_FEITOS_MAPA = "cc_feitos_por_perfil";
 const INICIO_PAGINA = Date.now();
 
 function lerFila() {
   return lerStorage(CHAVE_FILA, []);
 }
 
+// Mapeia qualquer idade cadastrada (3..18 anos) para um dos 3 níveis pedagógicos do front (8=Fácil, 9=Médio, 10=Avançado).
 function idadeDoPerfil(idade) {
-  return String(Math.min(10, Math.max(8, Number(idade) || 8)));
+  const n = Number(idade) || 8;
+  if (n <= 8) return "8";
+  if (n === 9) return "9";
+  return "10";
 }
 
 function lerStorage(chave, fallback) {
@@ -64,6 +72,8 @@ function gravarStorage(chave, valor) {
 }
 
 export default function App() {
+  const rotaInicialRef = useRef(lerRotaAtual());
+  const abandonarJogoRef = useRef(null);
   const [usuario, setUsuario] = useState(null);
   const [tela, setTela] = useState(() => (lerToken() ? "carregando" : "login"));
   const [avisoLogin, setAvisoLogin] = useState("");
@@ -74,17 +84,17 @@ export default function App() {
   const [ativaId, setAtivaId] = useState(() => lerStorage("cc_crianca", ""));
   const enviadasRef = useRef(new Set());
   const enviandoFilaRef = useRef(false);
-  const [abaMenu, setAbaMenu] = useState("jogos");
+  const [abaMenu, setAbaMenu] = useState(() => lerRotaAtual().aba || "jogos");
   const [som, setSom] = useState(() => lerStorage("cc_som", true));
   const [efeitos, setEfeitos] = useState(() => lerStorage("cc_efeitos", true));
   const [velocidade, setVelocidade] = useState(() => lerStorage("cc_vel", "calma"));
   const [fonteMaior, setFonteMaior] = useState(() => lerStorage("cc_fonte_maior", false));
-  const [altoContraste, setAltoContraste] = useState(() => lerStorage("cc_contraste", false));
   const [calmo, setCalmo] = useState(() => lerStorage("cc_calmo", false));
   const [totalRodadas, setTotalRodadas] = useState(() => lerStorage("cc_total", 5));
   const [idade, setIdade] = useState(() => lerStorage("cc_idade", "8"));
   const [chave, setChave] = useState(0);
-  const [feitos, setFeitos] = useState(() => lerStorage("cc_feitos", {}));
+  const [feitosMapa, setFeitosMapa] = useState(() => lerStorage(CHAVE_FEITOS_MAPA, {}));
+  const [feitosVisitante, setFeitosVisitante] = useState({});
   const [vozes, setVozes] = useState([]);
   const [vozSel, setVozSel] = useState(() => lerStorage("cc_voz", ""));
   const [depthFisica, setDepthFisica] = useState("3d");
@@ -108,10 +118,6 @@ export default function App() {
   useEffect(() => {
     gravarStorage("cc_fonte_maior", fonteMaior);
   }, [fonteMaior]);
-
-  useEffect(() => {
-    gravarStorage("cc_contraste", altoContraste);
-  }, [altoContraste]);
 
   useEffect(() => {
     gravarStorage("cc_calmo", calmo);
@@ -138,8 +144,10 @@ export default function App() {
     salvarToken("");
     setUsuario(null);
     setCriancas([]);
+    setFeitosVisitante({});
     setAvisoLogin(aviso);
     setTela("login");
+    sincronizarUrl("login", "jogos", { replace: true });
   }, []);
 
   useEffect(() => {
@@ -147,34 +155,68 @@ export default function App() {
     return () => definirAoExpirar(null);
   }, [limparSessao]);
 
-  // Restaura a sessão a partir do token da aba, confirmando com GET /api/auth/me.
+  // Restaura a sessão a partir do token salvo, confirmando com GET /api/auth/me e preservando a rota (F5).
   useEffect(() => {
-    if (!lerToken()) return;
+    if (!lerToken()) {
+      sincronizarUrl("login", "jogos", { replace: true });
+      return;
+    }
     let ativo = true;
     authApi
       .usuarioAtual()
       .then((u) => {
         if (!ativo) return;
         setUsuario(u);
-        setTela("menu");
+        const inicial = rotaInicialRef.current;
+        const telaDestino = inicial.tela && inicial.tela !== "login" ? inicial.tela : "menu";
+        const abaDestino = inicial.aba || "jogos";
+        setAbaMenu(abaDestino);
+        setTela(telaDestino);
+        sincronizarUrl(telaDestino, abaDestino, { replace: true });
       })
       .catch((e) => {
         if (!ativo) return;
-        if (e.status === 401) return; // aoExpirar já cuidou do aviso
+        if (e.status === 401) return;
         setAvisoLogin(e.message);
         setTela("login");
+        sincronizarUrl("login", "jogos", { replace: true });
       });
     return () => {
       ativo = false;
     };
   }, []);
 
+  // Suporte aos botões Voltar / Avançar do navegador (History API).
+  useEffect(() => {
+    const aoPopState = () => {
+      if (!usuario) {
+        setTela("login");
+        sincronizarUrl("login", "jogos", { replace: true });
+        return;
+      }
+      const destino = lerRotaAtual();
+      const proxTela = destino.tela === "login" ? "menu" : destino.tela;
+      const proxAba = destino.aba || "jogos";
+      if (tela !== "menu" && tela !== "login" && tela !== "carregando" && proxTela !== tela) {
+        abandonarJogoRef.current?.();
+      }
+      cancelarFala();
+      setAbaMenu(proxAba);
+      setTela(proxTela);
+      if (destino.tela === "login") {
+        sincronizarUrl("menu", "jogos", { replace: true });
+      }
+    };
+    window.addEventListener("popstate", aoPopState);
+    return () => window.removeEventListener("popstate", aoPopState);
+  }, [usuario, tela]);
+
   // Renova automaticamente a sessão (POST /api/auth/refresh) antes do vencimento do JWT.
   useEffect(() => {
     if (!usuario || !lerToken()) return;
     let timerId = null;
     let cancelado = false;
-    const MARGEM_MS = 5 * 60 * 1000; // renova 5 minutos antes de expirar
+    const MARGEM_MS = 5 * 60 * 1000;
 
     const agendar = () => {
       if (cancelado || !lerToken()) return;
@@ -188,7 +230,7 @@ export default function App() {
           if (!cancelado && atualizado) setUsuario(atualizado);
           agendar();
         } catch {
-          // Em 401 o callback aoExpirar encerra a sessão; falhas temporárias tentam novamente ao voltar foco.
+          // Em 401 o callback aoExpirar encerra a sessão
         }
       }, espera);
     };
@@ -242,6 +284,10 @@ export default function App() {
         const valido = lista.some((c) => String(c.id) === String(atual));
         const novo = valido ? atual : lista[0]?.id ?? "";
         gravarStorage("cc_crianca", novo);
+        const perfilEscolhido = lista.find((c) => String(c.id) === String(novo));
+        if (perfilEscolhido && perfilEscolhido.voice_enabled !== undefined) {
+          setSom(Boolean(perfilEscolhido.voice_enabled));
+        }
         return novo;
       });
     } catch (e) {
@@ -255,9 +301,52 @@ export default function App() {
   }, [responsavel?.id, carregarCriancas]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const criancaAtiva = criancas.find((c) => String(c.id) === String(ativaId)) || null;
-  // Com perfil ativo, a idade vem do perfil e as partidas têm 5 rodadas (regra do banco: concluída = 5 acertos).
   const idadeEfetiva = criancaAtiva ? idadeDoPerfil(criancaAtiva.age) : idade;
   const rodadasEfetivas = criancaAtiva ? 5 : totalRodadas;
+
+  const chavePerfilFeitos =
+    responsavel && criancaAtiva
+      ? `resp:${responsavel.id}:child:${criancaAtiva.id}`
+      : responsavel
+        ? `resp:${responsavel.id}:sem_perfil`
+        : null;
+
+  const feitosAtuais = chavePerfilFeitos ? feitosMapa[chavePerfilFeitos] || {} : feitosVisitante;
+
+  // Sincroniza o contador de partidas concluídas por jogo com o backend ao trocar de criança ativa
+  useEffect(() => {
+    if (!responsavel || !criancaAtiva?.id || !chavePerfilFeitos) return undefined;
+    let ativo = true;
+    porJogo(criancaAtiva.id)
+      .then((jogosApi) => {
+        if (!ativo || !Array.isArray(jogosApi)) return;
+        const doServidor = {};
+        for (const item of jogosApi) {
+          if (item?.game_id && Number(item.completed_matches) > 0) {
+            doServidor[item.game_id] = Number(item.completed_matches);
+          }
+        }
+        setFeitosMapa((mapa) => {
+          const localAtual = mapa[chavePerfilFeitos] || {};
+          const mesclado = { ...localAtual };
+          let mudou = false;
+          for (const [gid, qtd] of Object.entries(doServidor)) {
+            if ((mesclado[gid] || 0) < qtd) {
+              mesclado[gid] = qtd;
+              mudou = true;
+            }
+          }
+          if (!mudou) return mapa;
+          const atualizado = { ...mapa, [chavePerfilFeitos]: mesclado };
+          gravarStorage(CHAVE_FEITOS_MAPA, atualizado);
+          return atualizado;
+        });
+      })
+      .catch(() => {});
+    return () => {
+      ativo = false;
+    };
+  }, [responsavel, criancaAtiva?.id, chavePerfilFeitos]);
 
   // Fila de partidas pendentes (falha de rede/servidor): fica no navegador e é reenviada depois.
   const enviarFila = useCallback(async () => {
@@ -270,9 +359,7 @@ export default function App() {
           gravarStorage(CHAVE_FILA, lerFila().filter((i) => i.chave !== item.chave));
           setAvisoApi({ texto: "Partidas pendentes enviadas.", tipo: "ok" });
         } catch (e) {
-          // Rede, servidor ou sessão expirada (401): mantém a partida na fila para o próximo login do mesmo responsável.
           if (e.rede || e.status >= 500 || e.status === 401) break;
-          // Rejeitada pela API (ex.: criança removida): descartar para não travar a fila.
           gravarStorage(CHAVE_FILA, lerFila().filter((i) => i.chave !== item.chave));
         }
       }
@@ -314,10 +401,12 @@ export default function App() {
 
   const aoAutenticar = (u) => {
     setUsuario(u);
+    setFeitosVisitante({});
     setAvisoLogin("");
     setAvisoApi(null);
     setAbaMenu("jogos");
     setTela("menu");
+    sincronizarUrl("menu", "jogos");
   };
 
   const fazerLogin = async (dados) => aoAutenticar(await authApi.entrar(dados));
@@ -336,21 +425,49 @@ export default function App() {
     limparSessao();
   };
 
+  const alterarAba = (novaAba) => {
+    cancelarFala();
+    setAbaMenu(novaAba);
+    setTela("menu");
+    sincronizarUrl("menu", novaAba);
+  };
+
+  const excluirConta = async (senhaConfirmacao) => {
+    cancelarFala();
+    await authApi.excluirMinhaConta(senhaConfirmacao);
+    limparSessao("Sua conta e todos os dados vinculados foram excluídos com sucesso.");
+  };
+
   const selecionarJogo = (id) => {
     cancelarFala();
     setChave((c) => c + 1);
     setTela(id);
+    sincronizarUrl(id, abaMenu);
+  };
+
+  const voltarParaMenu = () => {
+    cancelarFala();
+    setTela("menu");
+    sincronizarUrl("menu", abaMenu);
   };
 
   const gravarSessao = async (id, resumo, incrementarConcluidos, opcoes = {}) => {
     if (incrementarConcluidos) {
-      setFeitos((f) => {
-        const atualizado = { ...f, [id]: (f[id] || 0) + 1 };
-        gravarStorage("cc_feitos", atualizado);
-        return atualizado;
-      });
+      if (chavePerfilFeitos) {
+        setFeitosMapa((mapa) => {
+          const anterior = mapa[chavePerfilFeitos] || {};
+          const atualizado = {
+            ...mapa,
+            [chavePerfilFeitos]: { ...anterior, [id]: (anterior[id] || 0) + 1 },
+          };
+          gravarStorage(CHAVE_FEITOS_MAPA, atualizado);
+          return atualizado;
+        });
+      } else {
+        setFeitosVisitante((f) => ({ ...f, [id]: (f[id] || 0) + 1 }));
+      }
     }
-    if (!responsavel || !criancaAtiva) return; // visitante ou sem perfil: nada é salvo
+    if (!responsavel || !criancaAtiva) return;
 
     const chaveSessao = `${responsavel.id}-${criancaAtiva.id}-${id}-${chave}-${INICIO_PAGINA}`;
     if (enviadasRef.current.has(chaveSessao)) return;
@@ -358,8 +475,11 @@ export default function App() {
 
     const payload = montarPayload(criancaAtiva.id, id, resumo, new Date().toISOString());
     if (opcoes.aoFechar) {
-      // A página está fechando: tentativa única, sem fila (evita duplicar se o envio chegar).
-      registrarPartida(payload, { keepalive: true }).catch(() => {});
+      registrarPartida(payload, { keepalive: true }).catch((e) => {
+        if (e.rede || e.status >= 500) {
+          gravarStorage(CHAVE_FILA, [...lerFila(), { chave: chaveSessao, donoId: responsavel.id, payload }]);
+        }
+      });
       return;
     }
     try {
@@ -383,16 +503,22 @@ export default function App() {
     onSelecionar: (id) => {
       setAtivaId(id);
       gravarStorage("cc_crianca", id);
+      const escolhida = criancas.find((c) => String(c.id) === String(id));
+      if (escolhida && escolhida.voice_enabled !== undefined) {
+        setSom(Boolean(escolhida.voice_enabled));
+      }
     },
-    onSalvar: async ({ id, nome, idade: idadeForm }) => {
+    onSalvar: async ({ id, nome, idade: idadeForm, vozAtiva }) => {
       const salva = id
-        ? await criancasApi.editarCrianca(id, { nome, idade: idadeForm })
-        : await criancasApi.criarCrianca({ nome, idade: idadeForm });
+        ? await criancasApi.editarCrianca(id, { nome, idade: idadeForm, vozAtiva })
+        : await criancasApi.criarCrianca({ nome, idade: idadeForm, vozAtiva });
       setCriancas((lista) => (id ? lista.map((c) => (c.id === id ? salva : c)) : [...lista, salva]));
-      if (!id) {
+      if (!id || String(ativaId) === String(salva.id)) {
         setAtivaId(salva.id);
         gravarStorage("cc_crianca", salva.id);
+        if (salva.voice_enabled !== undefined) setSom(Boolean(salva.voice_enabled));
       }
+      return salva;
     },
     onExcluir: async (id) => {
       await criancasApi.excluirCrianca(id);
@@ -412,117 +538,126 @@ export default function App() {
 
   const jogo = jogos.find((j) => j.id === tela);
   const JogoAtivo = jogo?.C;
+  const nomeJogoAtual = jogo?.nome;
+
+  useEffect(() => {
+    document.title = tituloParaEstado(tela, abaMenu, nomeJogoAtual);
+  }, [tela, abaMenu, nomeJogoAtual]);
+
+  const ehAreaInstitucional = tela === "menu" && (abaMenu === "perfis" || abaMenu === "pais");
+  const ehLogin = tela === "login";
+  const ehJogo = Boolean(JogoAtivo);
+  const ehMenuCenario = tela === "menu" && !ehAreaInstitucional;
 
   const classesRaiz = [
     "cc",
+    ehLogin ? "area-login" : "",
+    ehMenuCenario ? "area-menu-cenario" : "",
+    ehJogo ? "area-jogo" : "",
+    ehAreaInstitucional ? "area-institucional" : "",
     fonteMaior ? "fonte-maior" : "",
-    altoContraste ? "alto-contraste" : "",
     calmo ? "modo-calmo" : "",
   ]
     .filter(Boolean)
     .join(" ");
 
   return (
-    <div className={classesRaiz}>
-      <Fundo />
-
-      {avisoApi && (
-        <p
-          className={`aviso-api ${avisoApi.tipo === "ok" ? "ok" : ""}`}
-          role={avisoApi.tipo === "ok" ? "status" : "alert"}
-        >
-          {avisoApi.texto}{" "}
-          <button type="button" className="btn sec peq" onClick={() => setAvisoApi(null)}>
-            Fechar
-          </button>
-        </p>
-      )}
-
-      {tela === "carregando" && (
-        <main className="tela" role="status">
-          Carregando…
-        </main>
-      )}
-
-      {tela === "login" && (
-        <Login
-          onLogin={fazerLogin}
-          onCadastro={fazerCadastro}
-          onVisitante={entrarVisitante}
-          aviso={avisoLogin}
+    <MotionConfig reducedMotion={calmo ? "always" : "user"}>
+      <div className={classesRaiz}>
+        <CloudToast
+          message={avisoApi?.texto}
+          variant={avisoApi?.tipo === "ok" ? "success" : "error"}
+          onClose={() => setAvisoApi(null)}
         />
-      )}
 
-      {tela === "menu" && (
-        <Menu
-          jogos={jogos}
-          jogosCarregando={catalogo.carregando}
-          jogosErro={catalogo.erro}
-          onRecarregarJogos={carregarJogos}
-          resp={usuario?.name || usuario?.email || ""}
-          visitante={Boolean(usuario?.is_guest)}
-          criancaAtiva={criancaAtiva}
-          perfis={perfis}
-          idadeTravada={Boolean(criancaAtiva)}
-          rodadasTravadas={Boolean(criancaAtiva)}
-          som={som}
-          onToggleSom={() => setSom((s) => !s)}
-          efeitos={efeitos}
-          onToggleEfeitos={() => setEfeitos((e) => !e)}
-          velocidade={velocidade}
-          onToggleVelocidade={() =>
-            setVelocidade((v) => (v === "calma" ? "normal" : "calma"))
-          }
-          fonteMaior={fonteMaior}
-          onToggleFonteMaior={() => setFonteMaior((f) => !f)}
-          altoContraste={altoContraste}
-          onToggleAltoContraste={() => setAltoContraste((a) => !a)}
-          calmo={calmo}
-          onToggleCalmo={() => setCalmo((c) => !c)}
-          totalRodadas={rodadasEfetivas}
-          onAlterarTotal={(n) => setTotalRodadas(n)}
-          idade={idadeEfetiva}
-          onAlterarIdade={(novaIdade) => setIdade(novaIdade)}
-          aba={abaMenu}
-          onAlterarAba={(novaAba) => {
-            cancelarFala();
-            setAbaMenu(novaAba);
-          }}
-          depthFisica={depthFisica}
-          onToggleDepthFisica={() =>
-            setDepthFisica((d) => (d === "3d" ? "2d" : "3d"))
-          }
-          seedFisica={seedFisica}
-          onReiniciarBloquinhos={() => setSeedFisica((s) => s + 1)}
-          onSair={sair}
-          vozes={vozes}
-          vozSel={vozSel}
-          onTrocarVoz={trocarVoz}
-          feitos={feitos}
-          onSelecionarJogo={selecionarJogo}
-        />
-      )}
+        {tela === "carregando" && (
+          <main
+            className="flex min-h-screen w-full items-center justify-center p-6 text-base font-bold text-ink-muted"
+            role="status"
+          >
+            Carregando…
+          </main>
+        )}
 
-      {JogoAtivo && (
-        <main className="tela">
-          <JogoAtivo
-            key={`${chave}-${rodadasEfetivas}-${idadeEfetiva}`}
-            total={rodadasEfetivas}
-            idade={idadeEfetiva}
-            calmo={calmo}
-            onSair={() => {
-              cancelarFala();
-              setTela("menu");
-            }}
-            onNovo={() => {
-              cancelarFala();
-              setChave((c) => c + 1);
-            }}
-            onFim={(resumo, opcoes) => gravarSessao(jogo.id, resumo, true, opcoes)}
-            onParcial={(resumo, opcoes) => gravarSessao(jogo.id, resumo, false, opcoes)}
+        {tela === "login" && (
+          <Login
+            onLogin={fazerLogin}
+            onCadastro={fazerCadastro}
+            onVisitante={entrarVisitante}
+            aviso={avisoLogin}
           />
-        </main>
-      )}
-    </div>
+        )}
+
+        {tela === "menu" && (
+          <Menu
+            jogos={jogos}
+            jogosCarregando={catalogo.carregando}
+            jogosErro={catalogo.erro}
+            onRecarregarJogos={carregarJogos}
+            usuarioId={usuario?.id ?? usuario?.email ?? ""}
+            resp={usuario?.name || usuario?.email || ""}
+            visitante={Boolean(usuario?.is_guest)}
+            criancaAtiva={criancaAtiva}
+            perfis={perfis}
+            idadeTravada={Boolean(criancaAtiva)}
+            rodadasTravadas={Boolean(criancaAtiva)}
+            som={som}
+            onToggleSom={() => setSom((s) => !s)}
+            efeitos={efeitos}
+            onToggleEfeitos={() => setEfeitos((e) => !e)}
+            velocidade={velocidade}
+            onToggleVelocidade={() =>
+              setVelocidade((v) => (v === "calma" ? "normal" : "calma"))
+            }
+            fonteMaior={fonteMaior}
+            onToggleFonteMaior={() => setFonteMaior((f) => !f)}
+            calmo={calmo}
+            onToggleCalmo={() => setCalmo((c) => !c)}
+            totalRodadas={rodadasEfetivas}
+            onAlterarTotal={(n) => setTotalRodadas(n)}
+            idade={idadeEfetiva}
+            onAlterarIdade={(novaIdade) => setIdade(novaIdade)}
+            aba={abaMenu}
+            onAlterarAba={alterarAba}
+            depthFisica={depthFisica}
+            onToggleDepthFisica={() =>
+              setDepthFisica((d) => (d === "3d" ? "2d" : "3d"))
+            }
+            seedFisica={seedFisica}
+            onReiniciarBloquinhos={() => setSeedFisica((s) => s + 1)}
+            onSair={sair}
+            onAlterarSenha={authApi.alterarSenha}
+            onExcluirConta={excluirConta}
+            vozes={vozes}
+            vozSel={vozSel}
+            onTrocarVoz={trocarVoz}
+            feitos={feitosAtuais}
+            onSelecionarJogo={selecionarJogo}
+          />
+        )}
+
+        {JogoAtivo && (
+          <main className="relative z-10 flex w-full max-w-6xl flex-col items-center px-3.5 py-4 sm:px-6 sm:py-6">
+            <JogoAtivo
+              key={`${chave}-${rodadasEfetivas}-${idadeEfetiva}`}
+              total={rodadasEfetivas}
+              idade={idadeEfetiva}
+              calmo={calmo}
+              som={som}
+              onToggleSom={() => setSom((s) => !s)}
+              onToggleCalmo={() => setCalmo((c) => !c)}
+              onRegistrarAbandonoRef={abandonarJogoRef}
+              onSair={voltarParaMenu}
+              onNovo={() => {
+                cancelarFala();
+                setChave((c) => c + 1);
+              }}
+              onFim={(resumo, opcoes) => gravarSessao(jogo.id, resumo, true, opcoes)}
+              onParcial={(resumo, opcoes) => gravarSessao(jogo.id, resumo, false, opcoes)}
+            />
+          </main>
+        )}
+      </div>
+    </MotionConfig>
   );
 }
